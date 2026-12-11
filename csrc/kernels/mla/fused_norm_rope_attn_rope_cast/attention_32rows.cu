@@ -651,6 +651,13 @@ __device__ __forceinline__ int h64_order_768(const FusedNormRopeAttnRopeCastArgs
     return ((upper ? 64 : 0) + __ffsll(chosen) - 1) * width + token % width;
 }
 
+// With one wave per SIMD allowed, clang 23 allocates the non-split-tail instances past 256 VGPRs
+// (occupancy 1, 1.45x slower); clang 22 fits them in 239 at occupancy 2.
+#if defined(__clang_major__) && __clang_major__ >= 23
+#define FP8_QK_DECODE_64_MIN_BLOCKS 2
+#else
+#define FP8_QK_DECODE_64_MIN_BLOCKS (SplitTail ? 2 : 1)
+#endif
 template <bool RotateQ,
           int KvLayout,
           bool H64Schedule     = false,
@@ -663,7 +670,7 @@ template <bool RotateQ,
           bool SplitTail       = false,
           int TailBulk         = 256,
           int TailSplits       = 4>
-__global__ __launch_bounds__(HeadTile * 4, SplitTail ? 2 : 1) void fused_norm_rope_attn_rope_cast_fp8_qk_decode_64(
+__global__ __launch_bounds__(HeadTile * 4, FP8_QK_DECODE_64_MIN_BLOCKS) void fused_norm_rope_attn_rope_cast_fp8_qk_decode_64(
     FusedNormRopeAttnRopeCastArgs a)
 {
 #if defined(__gfx950__)
